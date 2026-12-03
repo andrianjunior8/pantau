@@ -28,7 +28,23 @@ notifiers:
     type: discord
     url: ${DISCORD_WEBHOOK_URL}
 
-  # Generic JSON webhook: wire it to Slack workflows, a WhatsApp gateway, n8n, Zapier...
+  # Slack incoming webhook.
+  # - name: slack
+  #   type: slack
+  #   url: ${SLACK_WEBHOOK_URL}
+
+  # Email over SMTP.
+  # - name: email
+  #   type: email
+  #   smtp_host: smtp.gmail.com
+  #   smtp_port: 587 # default 587
+  #   security: starttls # starttls | tls | none; default tls on port 465, else starttls
+  #   username: ${SMTP_USERNAME}
+  #   password: ${SMTP_PASSWORD} # for Gmail, an app password
+  #   from: pantau <alerts@example.com>
+  #   to: [ops@example.com]
+
+  # Generic JSON webhook: wire it to a WhatsApp gateway, n8n, Zapier...
   # - name: ops-webhook
   #   type: webhook
   #   url: https://example.com/hooks/pantau

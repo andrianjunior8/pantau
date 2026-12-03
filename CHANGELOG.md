@@ -9,6 +9,8 @@ All notable changes to pantau are documented here. The format follows
 ### Added
 
 - DNS checks (`type: dns`) for A, AAAA, CNAME, MX, NS and TXT records, with optional `expected_records` and a custom `resolver`.
+- Slack notifier (`type: slack`) for incoming webhooks.
+- Email notifier (`type: email`) over SMTP with STARTTLS, implicit TLS or a plain local relay. With STARTTLS, nothing is sent if the server does not offer it.
 
 ## [0.1.0] - 2026-12-03
 

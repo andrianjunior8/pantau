@@ -131,6 +131,83 @@ monitors:
 	}
 }
 
+const httpMonitorYAML = `
+monitors:
+  - name: site
+    type: http
+    target: https://example.com
+`
+
+func TestEmailAndSlackNotifiers(t *testing.T) {
+	cfg, err := Parse([]byte(`
+notifiers:
+  - name: slack
+    type: slack
+    url: https://hooks.slack.com/services/T/B/X
+  - name: mail
+    type: email
+    smtp_host: smtp.example.com
+    username: bot
+    password: secret
+    from: pantau <alerts@example.com>
+    to: [ops@example.com]
+  - name: mail-465
+    type: email
+    smtp_host: smtp.example.com
+    smtp_port: 465
+    from: alerts@example.com
+    to: [ops@example.com]
+` + httpMonitorYAML))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := cfg.Notifiers[1]; n.SMTPPort != DefaultSMTPPort || n.Security != SMTPStartTLS {
+		t.Errorf("email defaults: port %d, security %q", n.SMTPPort, n.Security)
+	}
+	if n := cfg.Notifiers[2]; n.Security != SMTPTLS {
+		t.Errorf("port 465 security = %q, want tls", n.Security)
+	}
+
+	_, err = Parse([]byte(`
+notifiers:
+  - name: slack
+    type: slack
+    url: hooks.slack.com
+  - name: a
+    type: email
+    from: not-an-address
+    to: [ops@example.com, nope]
+  - name: b
+    type: email
+    smtp_host: localhost
+    security: none
+    username: bot
+    password: secret
+    from: a@example.com
+  - name: c
+    type: email
+    smtp_host: localhost
+    security: ssl
+    password: secret
+    from: a@example.com
+    to: [ops@example.com]
+` + httpMonitorYAML))
+	for _, want := range []string{
+		"url must start with http",
+		"email needs smtp_host",
+		"from must be an email address",
+		`to: "nope" is not an email address`,
+		"refusing to send a password without TLS",
+		"email needs at least one address in to",
+		`unknown security "ssl"`,
+		"set both username and password",
+	} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("error missing %q: %v", want, err)
+		}
+	}
+}
+
 func TestDNSDefaultsAndValidation(t *testing.T) {
 	cfg, err := Parse([]byte(`
 monitors:

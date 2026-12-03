@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/mail"
 	"net/netip"
 	"os"
 	"regexp"
@@ -41,6 +42,8 @@ const (
 	NotifierTelegram = "telegram"
 	NotifierDiscord  = "discord"
 	NotifierWebhook  = "webhook"
+	NotifierSlack    = "slack"
+	NotifierEmail    = "email"
 )
 
 // Config is the root of pantau.yaml.
@@ -119,9 +122,26 @@ type NotifierConfig struct {
 	BotToken string `yaml:"bot_token"`
 	ChatID   string `yaml:"chat_id"`
 
-	// Discord webhook URL or generic webhook URL.
+	// Discord, Slack or generic webhook URL.
 	URL string `yaml:"url"`
+
+	// Email (SMTP).
+	SMTPHost string `yaml:"smtp_host"`
+	SMTPPort int    `yaml:"smtp_port"`
+	// Security: starttls, tls (implicit, usually port 465) or none.
+	Security string   `yaml:"security"`
+	Username string   `yaml:"username"`
+	Password string   `yaml:"password"`
+	From     string   `yaml:"from"`
+	To       []string `yaml:"to"`
 }
+
+// SMTP connection security modes.
+const (
+	SMTPStartTLS = "starttls"
+	SMTPTLS      = "tls"
+	SMTPNone     = "none"
+)
 
 // MonitorConfig describes one monitored target.
 type MonitorConfig struct {
@@ -167,6 +187,8 @@ const (
 	DefaultSSLWarnBefore = 14 * 24 * time.Hour
 	DefaultRecordType    = RecordA
 	DefaultDNSPort       = "53"
+	DefaultSMTPPort      = 587
+	smtpImplicitTLSPort  = 465
 )
 
 var nonSlug = regexp.MustCompile(`[^a-z0-9]+`)
@@ -214,6 +236,11 @@ func (c *Config) applyDefaults() {
 	if c.Storage.Retention == 0 {
 		c.Storage.Retention = DefaultRetention
 	}
+	for i := range c.Notifiers {
+		if n := &c.Notifiers[i]; n.Type == NotifierEmail {
+			n.applyEmailDefaults()
+		}
+	}
 	for i := range c.Monitors {
 		m := &c.Monitors[i]
 		if m.ID == "" {
@@ -239,6 +266,19 @@ func (c *Config) applyDefaults() {
 		}
 		if m.Type == TypeDNS {
 			m.applyDNSDefaults()
+		}
+	}
+}
+
+func (n *NotifierConfig) applyEmailDefaults() {
+	if n.SMTPPort == 0 {
+		n.SMTPPort = DefaultSMTPPort
+	}
+	n.Security = strings.ToLower(n.Security)
+	if n.Security == "" {
+		n.Security = SMTPStartTLS
+		if n.SMTPPort == smtpImplicitTLSPort {
+			n.Security = SMTPTLS
 		}
 	}
 }
@@ -273,7 +313,9 @@ func (c *Config) Validate() error {
 			if n.BotToken == "" || n.ChatID == "" {
 				errs = append(errs, fmt.Errorf("%s: telegram needs bot_token and chat_id", where))
 			}
-		case NotifierDiscord, NotifierWebhook:
+		case NotifierEmail:
+			errs = append(errs, n.validateEmail(where)...)
+		case NotifierDiscord, NotifierSlack, NotifierWebhook:
 			if !strings.HasPrefix(n.URL, "http://") && !strings.HasPrefix(n.URL, "https://") {
 				errs = append(errs, fmt.Errorf("%s: url must start with http:// or https://", where))
 			}
@@ -356,6 +398,40 @@ func (c *Config) Validate() error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+func (n NotifierConfig) validateEmail(where string) []error {
+	var errs []error
+	if n.SMTPHost == "" {
+		errs = append(errs, fmt.Errorf("%s: email needs smtp_host", where))
+	}
+	if n.SMTPPort < 1 || n.SMTPPort > 65535 {
+		errs = append(errs, fmt.Errorf("%s: smtp_port must be between 1 and 65535", where))
+	}
+	switch n.Security {
+	case SMTPStartTLS, SMTPTLS:
+	case SMTPNone:
+		if n.Password != "" {
+			errs = append(errs, fmt.Errorf("%s: refusing to send a password without TLS; use security starttls or tls", where))
+		}
+	default:
+		errs = append(errs, fmt.Errorf("%s: unknown security %q (want starttls, tls or none)", where, n.Security))
+	}
+	if (n.Username == "") != (n.Password == "") {
+		errs = append(errs, fmt.Errorf("%s: set both username and password, or neither", where))
+	}
+	if _, err := mail.ParseAddress(n.From); err != nil {
+		errs = append(errs, fmt.Errorf("%s: from must be an email address", where))
+	}
+	if len(n.To) == 0 {
+		errs = append(errs, fmt.Errorf("%s: email needs at least one address in to", where))
+	}
+	for _, to := range n.To {
+		if _, err := mail.ParseAddress(to); err != nil {
+			errs = append(errs, fmt.Errorf("%s: to: %q is not an email address", where, to))
+		}
+	}
+	return errs
 }
 
 func (m MonitorConfig) validateDNS(where string) []error {

@@ -2,7 +2,7 @@
 
 **A self-hosted uptime monitor and status page in a single 15 MB binary.**
 
-*pantau* means "to monitor" in Indonesian. It checks your websites, APIs and servers, alerts you on Telegram or Discord when something breaks, and gives your users a public status page with 90 days of history. No database to install, no runtime to manage. It runs comfortably on a $5 VPS or a Raspberry Pi.
+*pantau* means "to monitor" in Indonesian. It checks your websites, APIs and servers, alerts you on Telegram, Discord, Slack or email when something breaks, and gives your users a public status page with 90 days of history. No database to install, no runtime to manage. It runs comfortably on a $5 VPS or a Raspberry Pi.
 
 ![CI](https://github.com/andrianjunior8/pantau/actions/workflows/ci.yml/badge.svg)
 ![Go Report Card](https://goreportcard.com/badge/github.com/andrianjunior8/pantau)
@@ -25,7 +25,7 @@
 - **No false alarms:** a monitor is declared down only after N consecutive failures
 - **Degraded state** between up and down: slow responses (`degraded_latency`) and soon-to-expire certificates are flagged in yellow and alerted, without counting as downtime
 - **Maintenance windows**, one-off or recurring (e.g. every Sunday 02:00 Asia/Jakarta): no false alerts during deploys, no uptime penalty, and upcoming windows announced on the status page
-- **Telegram, Discord and generic webhook alerts**, delivered in order and retried with backoff
+- **Telegram, Discord, Slack, email (SMTP) and generic webhook alerts**, delivered in order and retried with backoff
 - **Public status page** with live updates (Server-Sent Events), 24h/7d/30d uptime and a 90-day history bar
 - **Uptime badges** for your README: `![uptime](https://status.example.com/badge/website.svg)`
 - **Config as code:** one YAML file you can keep in Git. Secrets come from environment variables
@@ -182,9 +182,37 @@ The status page shows only the outcome, such as `2 A records` or `expected A rec
 3. Open `https://api.telegram.org/bot<TOKEN>/getUpdates` and copy `chat.id`.
 4. Export `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`, then run `pantau serve`.
 
+### Slack alerts
+
+Create an [incoming webhook](https://api.slack.com/messaging/webhooks) for a channel and use its URL:
+
+```yaml
+notifiers:
+  - name: slack
+    type: slack
+    url: ${SLACK_WEBHOOK_URL}
+```
+
+### Email alerts
+
+```yaml
+notifiers:
+  - name: email
+    type: email
+    smtp_host: smtp.gmail.com
+    smtp_port: 587               # default 587
+    security: starttls           # starttls | tls | none; default tls on port 465, else starttls
+    username: ${SMTP_USERNAME}
+    password: ${SMTP_PASSWORD}   # for Gmail, an app password
+    from: pantau <alerts@example.com>
+    to: [ops@example.com, oncall@example.com]
+```
+
+The subject is the alert line, such as `🔴 Website is DOWN`, and the body adds the target, the reason and the time. With `starttls`, pantau refuses to send anything if the server does not offer STARTTLS, so neither the password nor the alert ever travels in clear text. `security: none` is meant for a local relay without a password.
+
 ### Other channels
 
-The `webhook` notifier POSTs the event as JSON, so you can connect pantau to Slack workflows, WhatsApp gateways, n8n, Zapier or your own code:
+The `webhook` notifier POSTs the event as JSON, so you can connect pantau to WhatsApp gateways, n8n, Zapier or your own code:
 
 ```json
 {"monitor_id":"website","monitor_name":"Website","target":"https://example.com",
@@ -275,7 +303,7 @@ The metrics are written by hand in the Prometheus text format instead of pulling
                                                                 SQLite ◀───┘       │       └──▶ SSE hub ──▶ status page
                                                           (checks, incidents)      ▼
                                                                          per-notifier ordered
-                                                                         outbox → Telegram/Discord
+                                                                         outbox → chat / email / webhook
 ```
 
 Design choices worth knowing:
@@ -297,7 +325,7 @@ Design choices worth knowing:
 - [ ] Notify subscribers when a maintenance window starts and ends
 - [ ] Ping (ICMP) checks
 - [ ] Edit monitors from the web UI
-- [ ] Email (SMTP) and Slack notifiers
+- [x] Email (SMTP) and Slack notifiers
 - [ ] Multi-region probes: lightweight agents that report to a central pantau
 - [ ] Import from Uptime Kuma
 

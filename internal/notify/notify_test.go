@@ -59,6 +59,16 @@ func TestDiscord(t *testing.T) {
 	}
 }
 
+func TestSlack(t *testing.T) {
+	srv, body, _ := capture(t, http.StatusOK)
+	if err := (&Slack{URL: srv.URL}).Send(context.Background(), event); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains((*body)["text"].(string), "API is DOWN") {
+		t.Errorf("body = %v", *body)
+	}
+}
+
 func TestEventText(t *testing.T) {
 	for _, tt := range []struct{ from, to, want string }{
 		{"up", "down", "🔴 API is DOWN"},

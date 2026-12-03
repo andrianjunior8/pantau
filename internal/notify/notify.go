@@ -1,4 +1,4 @@
-// Package notify delivers state-change alerts to chat apps and webhooks.
+// Package notify delivers state-change alerts to chat apps, email and webhooks.
 package notify
 
 import (
@@ -59,8 +59,12 @@ func New(c config.NotifierConfig) (Notifier, error) {
 		return &Telegram{name: c.Name, Token: c.BotToken, ChatID: c.ChatID, APIBase: "https://api.telegram.org"}, nil
 	case config.NotifierDiscord:
 		return &Discord{name: c.Name, URL: c.URL}, nil
+	case config.NotifierSlack:
+		return &Slack{name: c.Name, URL: c.URL}, nil
 	case config.NotifierWebhook:
 		return &Webhook{name: c.Name, URL: c.URL}, nil
+	case config.NotifierEmail:
+		return newEmail(c), nil
 	default:
 		return nil, fmt.Errorf("unknown notifier type %q", c.Type)
 	}
@@ -97,8 +101,20 @@ func (d *Discord) Send(ctx context.Context, e Event) error {
 	return postJSON(ctx, d.URL, map[string]any{"content": e.Text()})
 }
 
+// Slack posts to an incoming webhook.
+type Slack struct {
+	name string
+	URL  string
+}
+
+func (s *Slack) Name() string { return s.name }
+
+func (s *Slack) Send(ctx context.Context, e Event) error {
+	return postJSON(ctx, s.URL, map[string]any{"text": e.Text()})
+}
+
 // Webhook posts the raw event as JSON, for wiring into anything else
-// (Slack workflows, WhatsApp gateways, n8n, Zapier...).
+// (WhatsApp gateways, n8n, Zapier...).
 type Webhook struct {
 	name string
 	URL  string

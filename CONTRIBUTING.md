@@ -33,7 +33,7 @@ go test -race ./...   # needs a C compiler (CGO); CI runs it on Linux if you can
 | `internal/incident` | Debounces results into up/degraded/down transitions |
 | `internal/maintenance` | Maintenance windows: parsing, "is it active?", upcoming list |
 | `internal/monitor` | Wires results to storage, alerts and live updates |
-| `internal/notify` | Telegram, Discord, webhook senders |
+| `internal/notify` | Telegram, Discord, Slack, email and webhook senders |
 | `internal/store` | SQLite storage and migrations |
 | `internal/api` | HTTP API, SSE, badges, auth |
 | `web/static` | Status page (plain HTML/CSS/JS, embedded in the binary) |
