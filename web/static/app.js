@@ -110,6 +110,15 @@ async function loadStatus() {
 const fmtTime = (d) =>
   d.toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 
+// fmtDuration renders milliseconds as "45 min", "2 h" or "1 h 30 min".
+function fmtDuration(msecs) {
+  const mins = Math.max(1, Math.round(msecs / 60000));
+  if (mins < 60) return `${mins} min`;
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return m === 0 ? `${h} h` : `${h} h ${m} min`;
+}
+
 function renderMaintenance(list) {
   const section = $("#maintenance-section");
   section.hidden = list.length === 0;
@@ -173,13 +182,12 @@ async function loadIncidents() {
       when.className = "when";
       const start = new Date(inc.started_at);
       if (inc.resolved_at) {
-        const mins = Math.max(1, Math.round((new Date(inc.resolved_at) - start) / 60000));
-        when.textContent = `${start.toLocaleString()} · resolved after ${mins} min`;
+        when.textContent = `${fmtTime(start)} · resolved after ${fmtDuration(new Date(inc.resolved_at) - start)}`;
       } else {
         const ongoing = document.createElement("span");
         ongoing.className = "ongoing";
         ongoing.textContent = "Ongoing";
-        when.append(`${start.toLocaleString()} · `, ongoing);
+        when.append(`${fmtTime(start)} · `, ongoing);
       }
       li.append(title, cause, when);
       return li;

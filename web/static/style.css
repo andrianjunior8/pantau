@@ -58,6 +58,9 @@ h2 { font-size: 17px; margin: 36px 0 12px; }
 
 .monitors, .incidents, .maintenance { list-style: none; margin: 0; padding: 0; }
 
+/* Separate planned work from the live service list below it. */
+.maintenance { margin-bottom: 32px; }
+
 .maintenance li {
   background: var(--card); border: 1px solid var(--border); border-left: 4px solid var(--maint);
   border-radius: var(--radius); padding: 12px 16px; margin-bottom: 8px;

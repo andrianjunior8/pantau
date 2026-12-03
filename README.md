@@ -8,7 +8,13 @@
 ![Go Report Card](https://goreportcard.com/badge/github.com/andrianjunior8/pantau)
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)
 
-<!-- TODO: add screenshot/GIF of the status page: docs/screenshot.png -->
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">
+    <img src="docs/screenshot-light.png" width="640"
+         alt="pantau status page: an 'All systems operational' banner, a scheduled maintenance notice, four monitors with 90-day uptime bars, and a list of resolved incidents">
+  </picture>
+</p>
 
 ## Features
 
