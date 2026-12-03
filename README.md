@@ -21,6 +21,7 @@
 - **HTTP, keyword and TCP checks**, with custom methods, headers and expected status codes
 - **SSL certificate checks:** get an alert days before a certificate expires (the whole chain, not just the leaf), or as soon as it becomes invalid
 - **DNS checks:** A, AAAA, CNAME, MX, NS and TXT records, optionally pinned to expected values and asked of a specific resolver, to catch a hijacked or misconfigured domain
+- **Ping (ICMP) checks** for routers, servers and other hosts without an open port, with packet loss reported as degraded
 - **Prometheus metrics** at `/metrics`: up/down state, latency histograms, certificate expiry and alert delivery, ready for Grafana
 - **No false alarms:** a monitor is declared down only after N consecutive failures
 - **Degraded state** between up and down: slow responses (`degraded_latency`) and soon-to-expire certificates are flagged in yellow and alerted, without counting as downtime
@@ -88,7 +89,7 @@ notifiers:
 
 monitors:
   - name: Website
-    type: http                 # http | keyword | tcp | ssl | dns
+    type: http                 # http | keyword | tcp | ssl | dns | ping
     target: https://example.com
     interval: 60s              # default 60s, minimum 5s
     timeout: 10s               # default 10s, must be shorter than interval
@@ -185,6 +186,25 @@ A `dns` monitor resolves one record type for a domain.
 - `resolver` asks one server directly, such as `1.1.1.1`, instead of the system resolver and its cache. Use it to see what the public internet sees.
 
 The status page shows only the outcome, such as `2 A records` or `expected A record missing`. The records themselves go to the logs and are never published, so internal addresses stay private.
+
+### Ping monitoring
+
+```yaml
+monitors:
+  - name: Office router
+    type: ping
+    target: 192.168.1.1        # host name, IPv4 or IPv6 address
+    packets: 3                 # echo requests per check; default 3, at most 20
+```
+
+A `ping` monitor sends the packets one after another within `timeout`. It is **up** when every packet is answered, **degraded** when some are lost (`packet loss 1/3`) and **down** when none is. Latency is the average round trip, so `degraded_latency` works too. A host name resolves to its IPv4 address when it has one.
+
+Sending ICMP needs permission from the operating system. pantau checks at startup and refuses to start without it, instead of reporting every ping monitor down:
+
+- **Docker** 20.10 and later allows it by default, so the image works as is. With `--network host`, the host's Linux settings below apply.
+- **Linux:** most distributions with systemd allow unprivileged ping. Otherwise run `sysctl -w net.ipv4.ping_group_range="0 2147483647"`, or give the binary `CAP_NET_RAW` with `setcap cap_net_raw+ep pantau`.
+- **Kubernetes:** add the `net.ipv4.ping_group_range` sysctl to the pod's `securityContext`, or grant `NET_RAW`.
+- **macOS and Windows:** works without extra steps.
 
 ### Setting up Telegram alerts
 
@@ -339,7 +359,7 @@ Design choices worth knowing:
 - [x] DNS record checks
 - [x] Maintenance windows (one-off and recurring)
 - [x] Notify subscribers when a maintenance window starts and ends
-- [ ] Ping (ICMP) checks
+- [x] Ping (ICMP) checks
 - [ ] Edit monitors from the web UI
 - [x] Email (SMTP) and Slack notifiers
 - [ ] Multi-region probes: lightweight agents that report to a central pantau

@@ -212,6 +212,39 @@ notifiers:
 	}
 }
 
+func TestPingDefaultsAndValidation(t *testing.T) {
+	cfg, err := Parse([]byte(`
+monitors:
+  - {name: router, type: ping, target: 192.168.1.1}
+  - {name: v6, type: ping, target: "2001:db8::1", packets: 5}
+  - {name: host, type: ping, target: example.com}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.Monitors[0].Packets; got != DefaultPingPackets {
+		t.Errorf("default packets = %d, want %d", got, DefaultPingPackets)
+	}
+
+	_, err = Parse([]byte(`
+monitors:
+  - {name: a, type: ping, target: "example.com:80"}
+  - {name: b, type: ping, target: "https://example.com"}
+  - {name: c, type: ping, target: example.com, packets: 50}
+  - {name: d, type: tcp, target: "example.com:80", packets: 3}
+`))
+	for _, want := range []string{
+		"monitors[0] (a): ping target must be a host name or IP address",
+		"monitors[1] (b): ping target must be a host name or IP address",
+		"packets must be between 1 and 20",
+		"packets only applies to ping monitors",
+	} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("error missing %q: %v", want, err)
+		}
+	}
+}
+
 func TestDNSDefaultsAndValidation(t *testing.T) {
 	cfg, err := Parse([]byte(`
 monitors:

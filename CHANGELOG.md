@@ -6,6 +6,10 @@ All notable changes to pantau are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Ping checks (`type: ping`) over ICMPv4 and ICMPv6. Some packets lost is degraded, all lost is down. pantau uses unprivileged ICMP sockets where the system allows them, falls back to raw sockets, and refuses to start when neither is permitted.
+
 ## [0.3.0] - 2026-12-04
 
 ### Added

@@ -69,6 +69,11 @@ func New(m config.MonitorConfig) (Checker, error) {
 		c = s
 	case config.TypeDNS:
 		c = newDNS(m)
+	case config.TypePing:
+		if err := CheckICMP(); err != nil {
+			return nil, err
+		}
+		c = &Ping{Host: m.Target, Packets: m.Packets}
 	default:
 		return nil, fmt.Errorf("unknown monitor type %q", m.Type)
 	}

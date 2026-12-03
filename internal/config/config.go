@@ -23,6 +23,7 @@ const (
 	TypeTCP     = "tcp"
 	TypeSSL     = "ssl"
 	TypeDNS     = "dns"
+	TypePing    = "ping"
 )
 
 // DNS record types a dns monitor can query.
@@ -173,6 +174,9 @@ type MonitorConfig struct {
 	// Resolver (dns only): DNS server as host or host:port. Default: the
 	// system resolver.
 	Resolver string `yaml:"resolver"`
+
+	// Packets (ping only): echo requests sent per check. Default 3.
+	Packets int `yaml:"packets"`
 }
 
 // Defaults applied when a field is left empty.
@@ -191,6 +195,8 @@ const (
 	DefaultRecordType    = RecordA
 	DefaultDNSPort       = "53"
 	DefaultSMTPPort      = 587
+	DefaultPingPackets   = 3
+	MaxPingPackets       = 20
 	smtpImplicitTLSPort  = 465
 )
 
@@ -269,6 +275,9 @@ func (c *Config) applyDefaults() {
 		}
 		if m.Type == TypeDNS {
 			m.applyDNSDefaults()
+		}
+		if m.Type == TypePing && m.Packets == 0 {
+			m.Packets = DefaultPingPackets
 		}
 	}
 }
@@ -375,11 +384,16 @@ func (c *Config) Validate() error {
 			}
 		case TypeDNS:
 			errs = append(errs, m.validateDNS(where)...)
+		case TypePing:
+			errs = append(errs, m.validatePing(where)...)
 		default:
-			errs = append(errs, fmt.Errorf("%s: unknown type %q (want http, keyword, tcp, ssl or dns)", where, m.Type))
+			errs = append(errs, fmt.Errorf("%s: unknown type %q (want http, keyword, tcp, ssl, dns or ping)", where, m.Type))
 		}
 		if m.Type != TypeDNS && (m.RecordType != "" || len(m.ExpectedRecords) > 0 || m.Resolver != "") {
 			errs = append(errs, fmt.Errorf("%s: record_type, expected_records and resolver only apply to dns monitors", where))
+		}
+		if m.Type != TypePing && m.Packets != 0 {
+			errs = append(errs, fmt.Errorf("%s: packets only applies to ping monitors", where))
 		}
 		if m.DegradedLatency < 0 {
 			errs = append(errs, fmt.Errorf("%s: degraded_latency must not be negative", where))
@@ -441,6 +455,18 @@ func (n NotifierConfig) validateEmail(where string) []error {
 		if _, err := mail.ParseAddress(to); err != nil {
 			errs = append(errs, fmt.Errorf("%s: to: %q is not an email address", where, to))
 		}
+	}
+	return errs
+}
+
+func (m MonitorConfig) validatePing(where string) []error {
+	var errs []error
+	// An IPv6 literal contains colons; anything else with one is host:port.
+	if _, err := netip.ParseAddr(m.Target); err != nil && strings.ContainsAny(m.Target, ":/ ") {
+		errs = append(errs, fmt.Errorf("%s: ping target must be a host name or IP address, without port or scheme", where))
+	}
+	if m.Packets < 1 || m.Packets > MaxPingPackets {
+		errs = append(errs, fmt.Errorf("%s: packets must be between 1 and %d", where, MaxPingPackets))
 	}
 	return errs
 }
