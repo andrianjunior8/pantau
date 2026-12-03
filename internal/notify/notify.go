@@ -1,4 +1,5 @@
-// Package notify delivers state-change alerts to chat apps, email and webhooks.
+// Package notify delivers state-change alerts and maintenance announcements
+// to chat apps, email and webhooks.
 package notify
 
 import (
@@ -10,10 +11,32 @@ import (
 	"io"
 	"net/http"
 	neturl "net/url"
+	"strings"
 	"time"
 
 	"github.com/andrianjunior8/pantau/internal/config"
 )
+
+// Kinds of alert, sent as "kind" in webhook payloads.
+const (
+	KindStateChange        = "state_change"
+	KindMaintenanceStarted = "maintenance_started"
+	KindMaintenanceEnded   = "maintenance_ended"
+)
+
+// Alert is anything a notifier delivers. Webhooks receive it as JSON.
+type Alert interface {
+	// Text is the human-readable alert. Its first line is a summary.
+	Text() string
+	// OccurredAt is when the change happened.
+	OccurredAt() time.Time
+}
+
+// Summary is the first line of an alert's text, for subjects and logs.
+func Summary(a Alert) string {
+	first, _, _ := strings.Cut(a.Text(), "\n")
+	return first
+}
 
 // Event describes a confirmed state change of a monitor.
 type Event struct {
@@ -44,10 +67,49 @@ func (e Event) Text() string {
 	return fmt.Sprintf("%s %s %s\n%s\n%s", icon, e.MonitorName, verb, e.Target, e.Message)
 }
 
-// Notifier sends events somewhere.
+// OccurredAt implements Alert.
+func (e Event) OccurredAt() time.Time { return e.At }
+
+// MarshalJSON adds "kind" so webhook receivers can tell alerts apart.
+func (e Event) MarshalJSON() ([]byte, error) {
+	type fields Event // drops this method, avoiding recursion
+	return json.Marshal(struct {
+		Kind string `json:"kind"`
+		fields
+	}{KindStateChange, fields(e)})
+}
+
+// MaintenanceEvent announces that a maintenance window started or ended.
+type MaintenanceEvent struct {
+	Kind   string `json:"kind"` // KindMaintenanceStarted or KindMaintenanceEnded
+	Window string `json:"window"`
+	// Monitors names the covered monitors; empty means all of them.
+	Monitors []string  `json:"monitors"`
+	Start    time.Time `json:"start"`
+	End      time.Time `json:"end"`
+	At       time.Time `json:"at"`
+}
+
+// Text implements Alert.
+func (e MaintenanceEvent) Text() string {
+	affected := "all monitors"
+	if len(e.Monitors) > 0 {
+		affected = strings.Join(e.Monitors, ", ")
+	}
+	if e.Kind == KindMaintenanceEnded {
+		return fmt.Sprintf("✅ Maintenance finished: %s\nAffected: %s\nAlerts are back on.", e.Window, affected)
+	}
+	return fmt.Sprintf("🔧 Maintenance started: %s\nAffects: %s\nUntil %s. Alerts are paused for these monitors.",
+		e.Window, affected, e.End.Format("2006-01-02 15:04 MST"))
+}
+
+// OccurredAt implements Alert.
+func (e MaintenanceEvent) OccurredAt() time.Time { return e.At }
+
+// Notifier sends alerts somewhere.
 type Notifier interface {
 	Name() string
-	Send(ctx context.Context, e Event) error
+	Send(ctx context.Context, a Alert) error
 }
 
 var defaultClient = &http.Client{Timeout: 15 * time.Second}
@@ -80,11 +142,11 @@ type Telegram struct {
 
 func (t *Telegram) Name() string { return t.name }
 
-func (t *Telegram) Send(ctx context.Context, e Event) error {
+func (t *Telegram) Send(ctx context.Context, a Alert) error {
 	url := fmt.Sprintf("%s/bot%s/sendMessage", t.APIBase, t.Token)
 	return postJSON(ctx, url, map[string]any{
 		"chat_id":                  t.ChatID,
-		"text":                     e.Text(),
+		"text":                     a.Text(),
 		"disable_web_page_preview": true,
 	})
 }
@@ -97,8 +159,8 @@ type Discord struct {
 
 func (d *Discord) Name() string { return d.name }
 
-func (d *Discord) Send(ctx context.Context, e Event) error {
-	return postJSON(ctx, d.URL, map[string]any{"content": e.Text()})
+func (d *Discord) Send(ctx context.Context, a Alert) error {
+	return postJSON(ctx, d.URL, map[string]any{"content": a.Text()})
 }
 
 // Slack posts to an incoming webhook.
@@ -109,8 +171,8 @@ type Slack struct {
 
 func (s *Slack) Name() string { return s.name }
 
-func (s *Slack) Send(ctx context.Context, e Event) error {
-	return postJSON(ctx, s.URL, map[string]any{"text": e.Text()})
+func (s *Slack) Send(ctx context.Context, a Alert) error {
+	return postJSON(ctx, s.URL, map[string]any{"text": a.Text()})
 }
 
 // Webhook posts the raw event as JSON, for wiring into anything else
@@ -122,8 +184,8 @@ type Webhook struct {
 
 func (w *Webhook) Name() string { return w.name }
 
-func (w *Webhook) Send(ctx context.Context, e Event) error {
-	return postJSON(ctx, w.URL, e)
+func (w *Webhook) Send(ctx context.Context, a Alert) error {
+	return postJSON(ctx, w.URL, a)
 }
 
 func postJSON(ctx context.Context, url string, payload any) error {

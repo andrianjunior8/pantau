@@ -72,6 +72,9 @@ type MaintenanceConfig struct {
 	Start  string        `yaml:"start"`
 	End    string        `yaml:"end"`
 	Repeat *RepeatConfig `yaml:"repeat"`
+	// Notify lists notifiers told when the window starts and ends; empty
+	// means the window is not announced.
+	Notify []string `yaml:"notify"`
 }
 
 // RepeatConfig describes a recurring maintenance window.
@@ -321,6 +324,14 @@ func (c *Config) Validate() error {
 			}
 		default:
 			errs = append(errs, fmt.Errorf("%s: unknown type %q", where, n.Type))
+		}
+	}
+
+	for i, mw := range c.Maintenance {
+		for _, n := range mw.Notify {
+			if !notifiers[n] {
+				errs = append(errs, fmt.Errorf("maintenance[%d] (%s): notify references unknown notifier %q", i, mw.Name, n))
+			}
 		}
 	}
 

@@ -43,7 +43,7 @@ func (m *Email) Name() string { return m.name }
 
 // Send implements Notifier. With starttls, a server that does not offer
 // STARTTLS is an error: the password and the alert must not travel in clear.
-func (m *Email) Send(ctx context.Context, e Event) error {
+func (m *Email) Send(ctx context.Context, a Alert) error {
 	from, err := mail.ParseAddress(m.From)
 	if err != nil {
 		return fmt.Errorf("parse from: %w", err)
@@ -52,7 +52,7 @@ func (m *Email) Send(ctx context.Context, e Event) error {
 	if err != nil {
 		return fmt.Errorf("parse to: %w", err)
 	}
-	msg, err := message(from, to, e)
+	msg, err := message(from, to, a)
 	if err != nil {
 		return err
 	}
@@ -145,16 +145,14 @@ func deliver(c *smtp.Client, from *mail.Address, to []*mail.Address, msg []byte)
 	return c.Quit()
 }
 
-// message renders a plain-text email. The subject is the first line of the
-// event text; header values are encoded, so no input can inject headers.
-func message(from *mail.Address, to []*mail.Address, e Event) ([]byte, error) {
-	text := e.Text()
-	subject, _, _ := strings.Cut(text, "\n")
-	subject = strings.ReplaceAll(subject, "\r", " ")
+// message renders a plain-text email. The subject is the alert's summary;
+// header values are encoded, so no input can inject headers.
+func message(from *mail.Address, to []*mail.Address, a Alert) ([]byte, error) {
+	subject := strings.ReplaceAll(Summary(a), "\r", " ")
 
 	recipients := make([]string, len(to))
-	for i, a := range to {
-		recipients[i] = a.String()
+	for i, addr := range to {
+		recipients[i] = addr.String()
 	}
 
 	var buf bytes.Buffer
@@ -162,14 +160,14 @@ func message(from *mail.Address, to []*mail.Address, e Event) ([]byte, error) {
 	header("From", from.String())
 	header("To", strings.Join(recipients, ", "))
 	header("Subject", mime.QEncoding.Encode("utf-8", subject))
-	header("Date", e.At.Format(time.RFC1123Z))
+	header("Date", a.OccurredAt().Format(time.RFC1123Z))
 	header("MIME-Version", "1.0")
 	header("Content-Type", "text/plain; charset=utf-8")
 	header("Content-Transfer-Encoding", "quoted-printable")
 	buf.WriteString("\r\n")
 
 	qp := quotedprintable.NewWriter(&buf)
-	body := fmt.Sprintf("%s\n\nAt: %s\n\n-- \nSent by pantau\n", text, e.At.UTC().Format(time.RFC1123))
+	body := fmt.Sprintf("%s\n\nAt: %s\n\n-- \nSent by pantau\n", a.Text(), a.OccurredAt().UTC().Format(time.RFC1123))
 	if _, err := qp.Write([]byte(body)); err != nil {
 		return nil, err
 	}

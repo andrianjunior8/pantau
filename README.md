@@ -133,6 +133,7 @@ maintenance:
     timezone: Asia/Jakarta          # IANA name; default: server local time
     start: "2026-12-10 22:00"       # or RFC 3339: 2026-12-10T22:00:00+07:00
     end: "2026-12-10 23:30"
+    notify: [telegram]              # optional: announce the start and the end
 
   - name: Nightly backup
     monitors: [database]
@@ -152,6 +153,16 @@ During a window, checks of the covered monitors keep running and are stored, but
 When the window ends, pantau picks up from the state the monitor had before. A deploy that left the service broken is alerted after the usual `failure_threshold` checks.
 
 The status page lists each window that is running, or else its next occurrence within 7 days. `pantau check` reports monitors in maintenance but does not fail because of them.
+
+With `notify`, the listed notifiers get one message when the window starts and one when it ends, within 10 seconds of each:
+
+```text
+🔧 Maintenance started: Release v2.0
+Affects: Website, API health
+Until 2026-12-10 23:30 WIB. Alerts are paused for these monitors.
+```
+
+Windows without `notify` stay silent, so a nightly backup does not post twice a day. If pantau restarts while a window is running, the start is not announced again, but the end still is.
 
 > **Time zones:** monitor IDs are slugs of their names (`My API` becomes `my-api`). The Docker image runs in UTC, so set `timezone` on each window (or pass `-e TZ=Asia/Jakarta`). The zone database is embedded in the binary, so names like `Asia/Jakarta` work everywhere, including Windows.
 
@@ -212,12 +223,17 @@ The subject is the alert line, such as `🔴 Website is DOWN`, and the body adds
 
 ### Other channels
 
-The `webhook` notifier POSTs the event as JSON, so you can connect pantau to WhatsApp gateways, n8n, Zapier or your own code:
+The `webhook` notifier POSTs the event as JSON, so you can connect pantau to WhatsApp gateways, n8n, Zapier or your own code. `kind` tells the events apart:
 
 ```json
-{"monitor_id":"website","monitor_name":"Website","target":"https://example.com",
+{"kind":"state_change","monitor_id":"website","monitor_name":"Website","target":"https://example.com",
  "from":"up","to":"down","message":"timeout","at":"2026-12-03T12:00:00Z"}
+
+{"kind":"maintenance_started","window":"Release v2.0","monitors":["Website","API health"],
+ "start":"2026-12-10T22:00:00+07:00","end":"2026-12-10T23:30:00+07:00","at":"2026-12-10T22:00:04+07:00"}
 ```
+
+The end of a window is sent as `maintenance_ended` with the same fields. `monitors` is empty when the window covers every monitor.
 
 ## CLI
 
@@ -322,7 +338,7 @@ Design choices worth knowing:
 - [x] Degraded state (slow responses, expiring certificates)
 - [x] DNS record checks
 - [x] Maintenance windows (one-off and recurring)
-- [ ] Notify subscribers when a maintenance window starts and ends
+- [x] Notify subscribers when a maintenance window starts and ends
 - [ ] Ping (ICMP) checks
 - [ ] Edit monitors from the web UI
 - [x] Email (SMTP) and Slack notifiers

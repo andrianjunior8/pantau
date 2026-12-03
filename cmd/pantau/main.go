@@ -106,10 +106,14 @@ func runServe(args []string) error {
 	}
 
 	var wg sync.WaitGroup
-	wg.Add(2)
+	wg.Add(3)
 	go func() {
 		defer wg.Done()
 		scheduler.New(svc.Jobs(), 0, svc.Handle).Run(ctx)
+	}()
+	go func() {
+		defer wg.Done()
+		svc.WatchMaintenance(ctx)
 	}()
 	go func() {
 		defer wg.Done()

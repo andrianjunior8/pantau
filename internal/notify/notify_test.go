@@ -114,3 +114,39 @@ func TestTelegramErrorDoesNotLeakToken(t *testing.T) {
 		t.Fatalf("error leaks token: %v", err)
 	}
 }
+
+func TestMaintenanceEventText(t *testing.T) {
+	end := time.Date(2026, 12, 10, 23, 30, 0, 0, time.FixedZone("WIB", 7*3600))
+	started := MaintenanceEvent{Kind: KindMaintenanceStarted, Window: "Release v2.0", Monitors: []string{"Website", "API"}, End: end}
+	if got, want := started.Text(), "🔧 Maintenance started: Release v2.0\nAffects: Website, API\nUntil 2026-12-10 23:30 WIB."; !strings.HasPrefix(got, want) {
+		t.Errorf("started = %q, want prefix %q", got, want)
+	}
+	ended := MaintenanceEvent{Kind: KindMaintenanceEnded, Window: "Nightly"}
+	if got := Summary(ended); got != "✅ Maintenance finished: Nightly" {
+		t.Errorf("ended summary = %q", got)
+	}
+	if !strings.Contains(ended.Text(), "Affected: all monitors") {
+		t.Errorf("ended = %q, want all monitors", ended.Text())
+	}
+}
+
+// Webhook receivers tell alerts apart by "kind".
+func TestWebhookKinds(t *testing.T) {
+	srv, body, _ := capture(t, http.StatusOK)
+	hook := &Webhook{URL: srv.URL}
+
+	if err := hook.Send(context.Background(), event); err != nil {
+		t.Fatal(err)
+	}
+	if (*body)["kind"] != KindStateChange || (*body)["monitor_id"] != "api" {
+		t.Errorf("state change body = %v", *body)
+	}
+
+	m := MaintenanceEvent{Kind: KindMaintenanceStarted, Window: "Deploy", Monitors: []string{}}
+	if err := hook.Send(context.Background(), m); err != nil {
+		t.Fatal(err)
+	}
+	if (*body)["kind"] != KindMaintenanceStarted || (*body)["window"] != "Deploy" {
+		t.Errorf("maintenance body = %v", *body)
+	}
+}

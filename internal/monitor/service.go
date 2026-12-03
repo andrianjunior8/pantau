@@ -58,7 +58,7 @@ const outboxSize = 256
 // that is still being retried.
 type outbox struct {
 	n  notify.Notifier
-	ch chan notify.Event
+	ch chan notify.Alert
 }
 
 // Service handles check results.
@@ -104,7 +104,7 @@ func NewService(ctx context.Context, cfg *config.Config, st Store, hub *events.H
 		if err != nil {
 			return nil, err
 		}
-		s.outbox[nc.Name] = &outbox{n: n, ch: make(chan notify.Event, outboxSize)}
+		s.outbox[nc.Name] = &outbox{n: n, ch: make(chan notify.Alert, outboxSize)}
 	}
 	openIncidents, err := st.OpenIncidentStates(ctx)
 	if err != nil {
@@ -219,18 +219,18 @@ func (s *Service) onTransition(ctx context.Context, m *monitorState, tr incident
 	}, m.cfg.Notify)
 }
 
-// notify queues the event for each notifier so a slow chat API never delays checks.
-func (s *Service) notify(e notify.Event, names []string) {
+// notify queues the alert for each notifier so a slow chat API never delays checks.
+func (s *Service) notify(a notify.Alert, names []string) {
 	for _, name := range names {
 		ob := s.outbox[name]
 		if ob == nil {
 			continue
 		}
 		select {
-		case ob.ch <- e:
+		case ob.ch <- a:
 		default:
 			s.metrics.IncNotification(name, metrics.NotifyDropped)
-			s.log.Error("notification queue full, dropping alert", "notifier", name, "monitor", e.MonitorID)
+			s.log.Error("notification queue full, dropping alert", "notifier", name, "alert", notify.Summary(a))
 		}
 	}
 }
@@ -238,17 +238,17 @@ func (s *Service) notify(e notify.Event, names []string) {
 func (s *Service) deliver(ob *outbox) {
 	defer s.sending.Done()
 	const attempts = 3
-	for e := range ob.ch {
+	for a := range ob.ch {
 		result := metrics.NotifyFailed
 		for i := range attempts {
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-			err := ob.n.Send(ctx, e)
+			err := ob.n.Send(ctx, a)
 			cancel()
 			if err == nil {
 				result = metrics.NotifySent
 				break
 			}
-			s.log.Warn("notify failed", "notifier", ob.n.Name(), "monitor", e.MonitorID, "attempt", i+1, "err", err)
+			s.log.Warn("notify failed", "notifier", ob.n.Name(), "alert", notify.Summary(a), "attempt", i+1, "err", err)
 			if i < attempts-1 {
 				time.Sleep(s.retryDelay << i)
 			}

@@ -6,6 +6,11 @@ All notable changes to pantau are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Maintenance announcements: a window with `notify` tells those notifiers when it starts and when it ends. A restart during a window does not announce its start again.
+- Webhook payloads carry `kind`: `state_change`, `maintenance_started` or `maintenance_ended`.
+
 ## [0.2.0] - 2026-12-04
 
 ### Added

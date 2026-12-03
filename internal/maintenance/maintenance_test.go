@@ -213,3 +213,40 @@ func TestNilSchedule(t *testing.T) {
 		t.Error("nil schedule has nothing upcoming")
 	}
 }
+
+func TestRunning(t *testing.T) {
+	s := schedule(t, `
+  - name: Deploy
+    monitors: [web]
+    timezone: Asia/Jakarta
+    start: "2026-12-10 22:00"
+    end: "2026-12-10 23:00"
+    notify: [ops]
+  - name: Nightly
+    timezone: Asia/Jakarta
+    repeat: {at: "22:30", duration: 1h}
+notifiers:
+  - {name: ops, type: webhook, url: "https://example.com/hook"}
+`)
+	if got := s.Running(jkt(t, "2026-12-10 21:59")); len(got) != 0 {
+		t.Fatalf("before = %+v, want nothing", got)
+	}
+
+	got := s.Running(jkt(t, "2026-12-10 22:45"))
+	if len(got) != 2 || got[0].Name != "Deploy" || got[1].Name != "Nightly" {
+		t.Fatalf("overlap = %+v, want Deploy then Nightly", got)
+	}
+	if strings.Join(got[0].Notify, ",") != "ops" || len(got[1].Notify) != 0 {
+		t.Errorf("notify = %v / %v", got[0].Notify, got[1].Notify)
+	}
+
+	// The same period keeps its key; the next day's period gets a new one.
+	later := s.Running(jkt(t, "2026-12-10 23:15"))
+	if len(later) != 1 || later[0].Key() != got[1].Key() {
+		t.Errorf("Nightly key changed within one period: %+v", later)
+	}
+	nextDay := s.Running(jkt(t, "2026-12-11 22:45"))
+	if len(nextDay) != 1 || nextDay[0].Key() == got[1].Key() {
+		t.Errorf("next day's period should have a new key: %+v", nextDay)
+	}
+}

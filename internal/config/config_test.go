@@ -75,11 +75,15 @@ monitors:
   - name: d
     type: smtp
     target: x
+maintenance:
+  - name: Deploy
+    notify: [pager]
 `))
 	if err == nil {
 		t.Fatal("expected error")
 	}
 	for _, want := range []string{
+		`maintenance[0] (Deploy): notify references unknown notifier "pager"`,
 		"url must start with http",
 		"target must start with http",
 		"interval must be at least",

@@ -3,6 +3,7 @@ package monitor
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -23,7 +24,8 @@ import (
 type sink struct {
 	mu     sync.Mutex
 	events []notify.Event
-	fails  int // respond 500 to this many requests first
+	raw    []map[string]any // every payload, for fields Event lacks
+	fails  int              // respond 500 to this many requests first
 }
 
 func (s *sink) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -34,13 +36,27 @@ func (s *sink) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
-	var e notify.Event
-	if err := json.NewDecoder(r.Body).Decode(&e); err != nil {
+	var (
+		e   notify.Event
+		raw map[string]any
+	)
+	body, err := io.ReadAll(r.Body)
+	if err == nil {
+		err = errors.Join(json.Unmarshal(body, &e), json.Unmarshal(body, &raw))
+	}
+	if err != nil {
 		// Reject it: the sender retries, and the test sees a missing event.
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 	s.events = append(s.events, e)
+	s.raw = append(s.raw, raw)
+}
+
+func (s *sink) payloads() []map[string]any {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]map[string]any(nil), s.raw...)
 }
 
 func (s *sink) got() []notify.Event {

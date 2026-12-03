@@ -23,11 +23,25 @@ type Occurrence struct {
 	Monitors []string  `json:"monitors"` // empty means all monitors
 	Start    time.Time `json:"start"`
 	End      time.Time `json:"end"`
+	// Notify lists the notifiers that announce this window.
+	Notify []string `json:"-"`
+	window int
 }
 
+// Key identifies an occurrence: its window and start time.
+type Key struct {
+	window int
+	start  int64
+}
+
+// Key returns the occurrence's identity, usable as a map key.
+func (o Occurrence) Key() Key { return Key{window: o.window, start: o.Start.UnixNano()} }
+
 type window struct {
+	index    int // position in the config, for Key
 	name     string
 	monitors []string
+	notify   []string
 	// one-off
 	start, end time.Time
 	// recurring
@@ -58,6 +72,7 @@ func New(cfg *config.Config) (*Schedule, error) {
 			errs = append(errs, fmt.Errorf("maintenance[%d] (%s): %w", i, mc.Name, err))
 			continue
 		}
+		w.index = i
 		s.windows = append(s.windows, w)
 	}
 	if err := errors.Join(errs...); err != nil {
@@ -68,7 +83,7 @@ func New(cfg *config.Config) (*Schedule, error) {
 
 func parse(mc config.MaintenanceConfig, ids map[string]bool) (window, error) {
 	// A non-nil slice keeps "all monitors" as [] rather than null in JSON.
-	w := window{name: mc.Name, monitors: append([]string{}, mc.Monitors...), loc: time.Local}
+	w := window{name: mc.Name, monitors: append([]string{}, mc.Monitors...), notify: mc.Notify, loc: time.Local}
 	var errs []error
 	if mc.Name == "" {
 		errs = append(errs, errors.New("name is required"))
@@ -159,7 +174,7 @@ func (w window) covers(monitor string) bool {
 // occurrences returns the window's periods that overlap [from, to).
 func (w window) occurrences(from, to time.Time) []Occurrence {
 	occ := func(start, end time.Time) Occurrence {
-		return Occurrence{Name: w.name, Monitors: w.monitors, Start: start, End: end}
+		return Occurrence{Name: w.name, Monitors: w.monitors, Start: start, End: end, Notify: w.notify, window: w.index}
 	}
 	if !w.recurring {
 		if w.end.After(from) && w.start.Before(to) {
@@ -196,13 +211,28 @@ func (s *Schedule) Active(monitor string, t time.Time) (string, bool) {
 		if !w.covers(monitor) {
 			continue
 		}
-		for _, o := range w.occurrences(t, t.Add(time.Nanosecond)) {
-			if !t.Before(o.Start) && t.Before(o.End) {
-				return o.Name, true
-			}
+		if running := w.runningAt(t); len(running) > 0 {
+			return running[0].Name, true
 		}
 	}
 	return "", false
+}
+
+// Running lists every period running at t, in config order.
+func (s *Schedule) Running(t time.Time) []Occurrence {
+	if s == nil {
+		return nil
+	}
+	var out []Occurrence
+	for _, w := range s.windows {
+		out = append(out, w.runningAt(t)...)
+	}
+	return out
+}
+
+// runningAt returns the window's periods with Start <= t < End.
+func (w window) runningAt(t time.Time) []Occurrence {
+	return w.occurrences(t, t.Add(time.Nanosecond))
 }
 
 // Upcoming lists, for each window, the period running at `from` or else the
