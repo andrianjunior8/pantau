@@ -4,6 +4,12 @@ All notable changes to pantau are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- DNS checks (`type: dns`) for A, AAAA, CNAME, MX, NS and TXT records, with optional `expected_records` and a custom `resolver`.
+
 ## [0.1.0] - 2026-12-03
 
 First public release.
@@ -40,4 +46,5 @@ First public release.
 - `pantau check` runs every monitor once, for CI smoke tests.
 - Builds for Linux, macOS and Windows on amd64 and arm64, plus multi-arch Docker images.
 
+[Unreleased]: https://github.com/andrianjunior8/pantau/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/andrianjunior8/pantau/releases/tag/v0.1.0

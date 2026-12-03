@@ -131,6 +131,59 @@ monitors:
 	}
 }
 
+func TestDNSDefaultsAndValidation(t *testing.T) {
+	cfg, err := Parse([]byte(`
+monitors:
+  - name: default
+    type: dns
+    target: example.com
+  - name: custom
+    type: dns
+    target: example.com
+    record_type: aaaa
+    expected_records: ["2001:db8::1"]
+    resolver: 1.1.1.1
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.Monitors[0].RecordType; got != RecordA {
+		t.Errorf("default record_type = %q, want A", got)
+	}
+	if m := cfg.Monitors[1]; m.RecordType != RecordAAAA || m.Resolver != "1.1.1.1:53" {
+		t.Errorf("record_type/resolver not normalized: %q %q", m.RecordType, m.Resolver)
+	}
+
+	_, err = Parse([]byte(`
+monitors:
+  - name: a
+    type: dns
+    target: https://example.com
+  - name: b
+    type: dns
+    target: example.com
+    record_type: SRV
+  - name: c
+    type: dns
+    target: example.com
+    expected_records: ["2001:db8::1"]
+  - name: d
+    type: http
+    target: https://example.com
+    record_type: A
+`))
+	for _, want := range []string{
+		"dns target must be a domain name",
+		`unknown record_type "SRV"`,
+		`"2001:db8::1" is not an IPv4 address`,
+		"only apply to dns monitors",
+	} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("error missing %q: %v", want, err)
+		}
+	}
+}
+
 // The example shipped in the repo must always be a valid config.
 func TestExampleConfigIsValid(t *testing.T) {
 	for _, k := range []string{"TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "API_TOKEN"} {

@@ -4,8 +4,11 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net"
+	"net/netip"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,7 +21,20 @@ const (
 	TypeKeyword = "keyword"
 	TypeTCP     = "tcp"
 	TypeSSL     = "ssl"
+	TypeDNS     = "dns"
 )
+
+// DNS record types a dns monitor can query.
+const (
+	RecordA     = "A"
+	RecordAAAA  = "AAAA"
+	RecordCNAME = "CNAME"
+	RecordMX    = "MX"
+	RecordNS    = "NS"
+	RecordTXT   = "TXT"
+)
+
+var recordTypes = []string{RecordA, RecordAAAA, RecordCNAME, RecordMX, RecordNS, RecordTXT}
 
 // Notifier types supported by the notify package.
 const (
@@ -126,6 +142,14 @@ type MonitorConfig struct {
 	WarnBefore time.Duration `yaml:"warn_before"`
 	// DegradedLatency: report a successful check slower than this as degraded.
 	DegradedLatency time.Duration `yaml:"degraded_latency"`
+
+	// RecordType (dns only): A, AAAA, CNAME, MX, NS or TXT. Default A.
+	RecordType string `yaml:"record_type"`
+	// ExpectedRecords (dns only): values that must all be in the answer.
+	ExpectedRecords []string `yaml:"expected_records"`
+	// Resolver (dns only): DNS server as host or host:port. Default: the
+	// system resolver.
+	Resolver string `yaml:"resolver"`
 }
 
 // Defaults applied when a field is left empty.
@@ -141,6 +165,8 @@ const (
 	// Certificates change rarely, so ssl monitors default to an hourly check.
 	DefaultSSLInterval   = time.Hour
 	DefaultSSLWarnBefore = 14 * 24 * time.Hour
+	DefaultRecordType    = RecordA
+	DefaultDNSPort       = "53"
 )
 
 var nonSlug = regexp.MustCompile(`[^a-z0-9]+`)
@@ -211,6 +237,21 @@ func (c *Config) applyDefaults() {
 		if m.Method == "" && (m.Type == TypeHTTP || m.Type == TypeKeyword) {
 			m.Method = "GET"
 		}
+		if m.Type == TypeDNS {
+			m.applyDNSDefaults()
+		}
+	}
+}
+
+func (m *MonitorConfig) applyDNSDefaults() {
+	m.RecordType = strings.ToUpper(m.RecordType)
+	if m.RecordType == "" {
+		m.RecordType = DefaultRecordType
+	}
+	if m.Resolver != "" {
+		if _, _, err := net.SplitHostPort(m.Resolver); err != nil {
+			m.Resolver = net.JoinHostPort(strings.Trim(m.Resolver, "[]"), DefaultDNSPort)
+		}
 	}
 }
 
@@ -279,8 +320,13 @@ func (c *Config) Validate() error {
 			if m.WarnBefore < 0 {
 				errs = append(errs, fmt.Errorf("%s: warn_before must not be negative", where))
 			}
+		case TypeDNS:
+			errs = append(errs, m.validateDNS(where)...)
 		default:
-			errs = append(errs, fmt.Errorf("%s: unknown type %q (want http, keyword, tcp or ssl)", where, m.Type))
+			errs = append(errs, fmt.Errorf("%s: unknown type %q (want http, keyword, tcp, ssl or dns)", where, m.Type))
+		}
+		if m.Type != TypeDNS && (m.RecordType != "" || len(m.ExpectedRecords) > 0 || m.Resolver != "") {
+			errs = append(errs, fmt.Errorf("%s: record_type, expected_records and resolver only apply to dns monitors", where))
 		}
 		if m.DegradedLatency < 0 {
 			errs = append(errs, fmt.Errorf("%s: degraded_latency must not be negative", where))
@@ -310,4 +356,33 @@ func (c *Config) Validate() error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+func (m MonitorConfig) validateDNS(where string) []error {
+	var errs []error
+	if strings.ContainsAny(m.Target, ":/ ") {
+		errs = append(errs, fmt.Errorf("%s: dns target must be a domain name such as example.com", where))
+	}
+	if !slices.Contains(recordTypes, m.RecordType) {
+		errs = append(errs, fmt.Errorf("%s: unknown record_type %q (want %s)", where, m.RecordType, strings.Join(recordTypes, ", ")))
+	}
+	if m.RecordType == RecordA || m.RecordType == RecordAAAA {
+		wantIPv4 := m.RecordType == RecordA
+		family := "IPv6"
+		if wantIPv4 {
+			family = "IPv4"
+		}
+		for _, r := range m.ExpectedRecords {
+			addr, err := netip.ParseAddr(r)
+			if err != nil || addr.Is4() != wantIPv4 {
+				errs = append(errs, fmt.Errorf("%s: expected_records: %q is not an %s address", where, r, family))
+			}
+		}
+	}
+	if m.Resolver != "" {
+		if host, _, err := net.SplitHostPort(m.Resolver); err != nil || host == "" {
+			errs = append(errs, fmt.Errorf("%s: resolver must be host or host:port", where))
+		}
+	}
+	return errs
 }

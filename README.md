@@ -20,6 +20,7 @@
 
 - **HTTP, keyword and TCP checks**, with custom methods, headers and expected status codes
 - **SSL certificate checks:** get an alert days before a certificate expires (the whole chain, not just the leaf), or as soon as it becomes invalid
+- **DNS checks:** A, AAAA, CNAME, MX, NS and TXT records, optionally pinned to expected values and asked of a specific resolver, to catch a hijacked or misconfigured domain
 - **Prometheus metrics** at `/metrics`: up/down state, latency histograms, certificate expiry and alert delivery, ready for Grafana
 - **No false alarms:** a monitor is declared down only after N consecutive failures
 - **Degraded state** between up and down: slow responses (`degraded_latency`) and soon-to-expire certificates are flagged in yellow and alerted, without counting as downtime
@@ -87,7 +88,7 @@ notifiers:
 
 monitors:
   - name: Website
-    type: http                 # http | keyword | tcp
+    type: http                 # http | keyword | tcp | ssl | dns
     target: https://example.com
     interval: 60s              # default 60s, minimum 5s
     timeout: 10s               # default 10s, must be shorter than interval
@@ -100,6 +101,14 @@ monitors:
     type: ssl                  # host, host:port or https:// URL
     target: example.com
     warn_before: 336h          # alert 14 days before expiry (default); interval defaults to 1h
+    notify: [telegram]
+
+  - name: Website DNS
+    type: dns                  # domain name only
+    target: example.com
+    record_type: A             # A | AAAA | CNAME | MX | NS | TXT (default A)
+    expected_records: [203.0.113.10]  # optional: every value must be in the answer
+    resolver: 1.1.1.1          # optional: host or host:port; default: the system resolver
     notify: [telegram]
 ```
 
@@ -154,6 +163,17 @@ An `ssl` monitor opens a TLS connection, verifies the certificate the way a brow
 - It reports **down** when the certificate is already expired, untrusted, or issued for a different host, because browsers refuse it.
 
 Pair it with an `http` monitor for the same site. The status page then shows availability and certificate health separately.
+
+### DNS monitoring
+
+A `dns` monitor resolves one record type for a domain.
+
+- It reports **down** when the lookup fails, the domain or record does not exist, or the answer is empty.
+- With `expected_records`, every listed value must be in the answer. Extra records are fine, because round-robin and CDNs add records you do not control. Names (CNAME, MX, NS) ignore case and the trailing dot. TXT values must match exactly.
+- CNAME follows the chain and compares the final canonical name.
+- `resolver` asks one server directly, such as `1.1.1.1`, instead of the system resolver and its cache. Use it to see what the public internet sees.
+
+The status page shows only the outcome, such as `2 A records` or `expected A record missing`. The records themselves go to the logs and are never published, so internal addresses stay private.
 
 ### Setting up Telegram alerts
 
@@ -249,8 +269,8 @@ The metrics are written by hand in the Prometheus text format instead of pulling
 ```text
                  ┌──────────────┐  due jobs  ┌──────────────┐  results  ┌────────────────────┐
  pantau.yaml ──▶ │  scheduler   │ ─────────▶ │ worker pool  │ ────────▶ │  monitor service   │
-                 │ (min-heap,   │ ◀───────── │ (HTTP / TCP  │           │  debounce → state  │
-                 │  one timer)  │  finished  │  checkers)   │           └──┬───────┬───────┬─┘
+                 │ (min-heap,   │ ◀───────── │ (HTTP / TCP /│           │  debounce → state  │
+                 │  one timer)  │  finished  │  SSL / DNS)  │           └──┬───────┬───────┬─┘
                  └──────────────┘            └──────────────┘              │       │       │
                                                                 SQLite ◀───┘       │       └──▶ SSE hub ──▶ status page
                                                           (checks, incidents)      ▼
@@ -272,7 +292,7 @@ Design choices worth knowing:
 - [x] SSL certificate expiry checks
 - [x] Prometheus `/metrics`
 - [x] Degraded state (slow responses, expiring certificates)
-- [ ] DNS record checks
+- [x] DNS record checks
 - [x] Maintenance windows (one-off and recurring)
 - [ ] Notify subscribers when a maintenance window starts and ends
 - [ ] Ping (ICMP) checks

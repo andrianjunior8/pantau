@@ -58,6 +58,14 @@ monitors:
     # interval defaults to 1h for ssl monitors
     notify: [telegram]
 
+  - name: Website DNS
+    type: dns # domain name only
+    target: example.com
+    record_type: A # A | AAAA | CNAME | MX | NS | TXT (default A)
+    expected_records: [203.0.113.10] # optional: every value must be in the answer
+    resolver: 1.1.1.1 # optional: host or host:port; default: the system resolver
+    notify: [telegram]
+
   - name: Database
     type: tcp
     target: db.internal:5432

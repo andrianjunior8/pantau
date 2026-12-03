@@ -67,6 +67,8 @@ func New(m config.MonitorConfig) (Checker, error) {
 			return nil, err
 		}
 		c = s
+	case config.TypeDNS:
+		c = newDNS(m)
 	default:
 		return nil, fmt.Errorf("unknown monitor type %q", m.Type)
 	}

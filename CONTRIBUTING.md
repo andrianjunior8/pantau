@@ -27,7 +27,7 @@ go test -race ./...   # needs a C compiler (CGO); CI runs it on Linux if you can
 | --- | --- |
 | `cmd/pantau` | CLI entry point: `serve`, `check`, `version` |
 | `internal/config` | YAML loading, defaults, validation |
-| `internal/checker` | One check against one target (HTTP, keyword, TCP, SSL) |
+| `internal/checker` | One check against one target (HTTP, keyword, TCP, SSL, DNS) |
 | `internal/metrics` | Prometheus metrics registry and text exposition |
 | `internal/scheduler` | Heap-based scheduler and worker pool |
 | `internal/incident` | Debounces results into up/degraded/down transitions |
