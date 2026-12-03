@@ -1,6 +1,7 @@
 package config
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -208,6 +209,34 @@ notifiers:
 	} {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("error missing %q: %v", want, err)
+		}
+	}
+}
+
+func TestExpectedStatusRanges(t *testing.T) {
+	cfg, err := Parse([]byte(`
+monitors:
+  - name: site
+    type: http
+    target: https://example.com
+    expected_status: [200-204, 401, "418"]
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := cfg.Monitors[0].ExpectedStatus
+	want := StatusCodes{200, 201, 202, 203, 204, 401, 418}
+	if !slices.Equal(got, want) {
+		t.Errorf("expected_status = %v, want %v", got, want)
+	}
+
+	for _, bad := range []string{"[299-200]", "[99]", "[abc]", "[200-]"} {
+		_, err := Parse([]byte(`
+monitors:
+  - {name: site, type: http, target: "https://example.com", expected_status: ` + bad + `}
+`))
+		if err == nil || !strings.Contains(err.Error(), "expected_status") {
+			t.Errorf("%s: err = %v, want expected_status error", bad, err)
 		}
 	}
 }

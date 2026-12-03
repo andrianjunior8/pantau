@@ -31,6 +31,7 @@ go test -race ./...   # needs a C compiler (CGO); CI runs it on Linux if you can
 | `internal/metrics` | Prometheus metrics registry and text exposition |
 | `internal/scheduler` | Heap-based scheduler and worker pool |
 | `internal/incident` | Debounces results into up/degraded/down transitions |
+| `internal/kuma` | `pantau import kuma`: reads an Uptime Kuma database and converts it |
 | `internal/maintenance` | Maintenance windows: parsing, "is it active?", upcoming list |
 | `internal/monitor` | Wires results to storage, alerts and live updates |
 | `internal/notify` | Telegram, Discord, Slack, email and webhook senders |

@@ -6,6 +6,11 @@ All notable changes to pantau are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `pantau import kuma <kuma.db>` converts an Uptime Kuma 1.x or 2.x SQLite database into `pantau.yaml`: HTTP, keyword, TCP, ping and DNS monitors, and their Telegram, Discord, Slack, webhook and SMTP notifications. Secrets go to a separate `pantau.env`. Anything pantau cannot check the same way is skipped and reported.
+- `expected_status` accepts ranges: `[200-299, 401]`.
+
 ## [0.4.0] - 2026-12-04
 
 ### Added

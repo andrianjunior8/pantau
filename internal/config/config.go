@@ -157,7 +157,7 @@ type MonitorConfig struct {
 	Timeout          time.Duration     `yaml:"timeout"`
 	Method           string            `yaml:"method"`
 	Headers          map[string]string `yaml:"headers"`
-	ExpectedStatus   []int             `yaml:"expected_status"`
+	ExpectedStatus   StatusCodes       `yaml:"expected_status"`
 	Keyword          string            `yaml:"keyword"`
 	FailureThreshold int               `yaml:"failure_threshold"`
 	Notify           []string          `yaml:"notify"`

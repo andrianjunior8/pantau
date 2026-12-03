@@ -30,6 +30,7 @@
 - **Public status page** with live updates (Server-Sent Events), 24h/7d/30d uptime and a 90-day history bar
 - **Uptime badges** for your README: `![uptime](https://status.example.com/badge/website.svg)`
 - **Config as code:** one YAML file you can keep in Git. Secrets come from environment variables
+- **Coming from Uptime Kuma?** `pantau import kuma kuma.db` converts your monitors and notifications
 - **Safe to make public:** target URLs and raw errors (which can expose internal hostnames) never reach the status page
 - **Single static binary** with an embedded SQLite database (pure Go, no CGO), for Linux, macOS and Windows on amd64 and arm64
 - **Survives restarts:** ongoing incidents are restored, so you get no duplicate "down" alerts
@@ -94,7 +95,7 @@ monitors:
     interval: 60s              # default 60s, minimum 5s
     timeout: 10s               # default 10s, must be shorter than interval
     failure_threshold: 2       # default 2
-    expected_status: [200]     # default: any 2xx or 3xx
+    expected_status: [200-299, 401]  # codes or ranges; default: any 2xx or 3xx
     degraded_latency: 2s       # optional: slower successful checks are "degraded"
     notify: [telegram]
 
@@ -261,10 +262,29 @@ The end of a window is sent as `maintenance_ended` with the same fields. `monito
 pantau serve   [-config pantau.yaml] [-log-level info] [-log-format text|json]
 pantau check   [-config pantau.yaml]   run every monitor once; exits 1 if any is down
                                        (degraded or in maintenance does not count)
+pantau import  kuma [-out pantau.yaml] <kuma.db>
+                                       convert an Uptime Kuma database (see below)
 pantau version
 ```
 
 The config path can also be set with `PANTAU_CONFIG`. `pantau check` is handy in CI, for example as a smoke test after a deploy.
+
+## Migrating from Uptime Kuma
+
+`pantau import kuma` reads Uptime Kuma's SQLite database (`kuma.db`, in `/app/data` in its Docker image) and writes `pantau.yaml`. It works with Uptime Kuma 1.x and 2.x. Kuma 2 dropped the JSON backup, so the database is the source. Stop Uptime Kuma first, or copy `kuma.db` together with its `-wal` file, so the import sees every recent change.
+
+```sh
+docker cp uptime-kuma:/app/data/kuma.db .
+pantau import kuma kuma.db           # writes pantau.yaml and pantau.env
+docker run --env-file pantau.env ... # or EnvironmentFile= in systemd
+```
+
+- **Monitors:** `http`, `keyword`, `port` (as `tcp`), `ping` and `dns`, with their interval, timeout, retries (as `failure_threshold`), method, headers and accepted status codes. Basic and bearer authentication become an `Authorization` header. An HTTPS monitor with certificate expiry alerts also gets an `ssl` monitor.
+- **Notifications** used by those monitors: Telegram, Discord, Slack, webhook and SMTP (as `email`).
+- **Secrets** (tokens, passwords, webhook URLs) go to `pantau.env`, not to the YAML, which refers to them as `${NAME}`. Keep `pantau.env` out of Git.
+- **Skipped, with the reason:** paused monitors, groups, push monitors and other types pantau lacks, upside-down mode, "must not contain" keywords, requests with a body, NTLM, mTLS and OAuth authentication, and other notification types. Nothing is converted into something that would check differently.
+
+The import never overwrites a file. It validates the result with pantau's own config loader and prints what it skipped and what to check, such as headers copied as they are or a resolver list cut to its first entry. MariaDB-backed Kuma 2 installs are not supported.
 
 ## HTTP API
 
@@ -363,7 +383,7 @@ Design choices worth knowing:
 - [ ] Edit monitors from the web UI
 - [x] Email (SMTP) and Slack notifiers
 - [ ] Multi-region probes: lightweight agents that report to a central pantau
-- [ ] Import from Uptime Kuma
+- [x] Import from Uptime Kuma
 
 Ideas and votes are welcome in [issues](https://github.com/andrianjunior8/pantau/issues).
 

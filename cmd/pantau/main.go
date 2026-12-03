@@ -38,6 +38,7 @@ const usage = `pantau - self-hosted uptime monitor and status page
 Usage:
   pantau serve   [-config pantau.yaml] [-log-level info] [-log-format text]
   pantau check   [-config pantau.yaml]   run every monitor once; exit 1 if any is down (outside maintenance)
+  pantau import  kuma [-out pantau.yaml] <kuma.db>   convert an Uptime Kuma database
   pantau version
 `
 
@@ -52,6 +53,8 @@ func main() {
 		err = runServe(os.Args[2:])
 	case "check":
 		err = runCheck(os.Args[2:], os.Stdout)
+	case "import":
+		err = runImport(os.Args[2:], os.Stderr)
 	case "version", "-v", "--version":
 		fmt.Printf("pantau %s (%s)\n", version, commit)
 	case "help", "-h", "--help":
