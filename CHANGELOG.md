@@ -6,6 +6,8 @@ All notable changes to pantau are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-04
+
 ### Added
 
 - Ping checks (`type: ping`) over ICMPv4 and ICMPv6. Some packets lost is degraded, all lost is down. pantau uses unprivileged ICMP sockets where the system allows them, falls back to raw sockets, and refuses to start when neither is permitted.
@@ -61,7 +63,8 @@ First public release.
 - `pantau check` runs every monitor once, for CI smoke tests.
 - Builds for Linux, macOS and Windows on amd64 and arm64, plus multi-arch Docker images.
 
-[Unreleased]: https://github.com/andrianjunior8/pantau/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/andrianjunior8/pantau/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/andrianjunior8/pantau/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/andrianjunior8/pantau/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/andrianjunior8/pantau/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/andrianjunior8/pantau/releases/tag/v0.1.0
