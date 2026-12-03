@@ -1,0 +1,13 @@
+# Binaries
+/pantau
+/pantau.exe
+/dist/
+
+# Local config and data (pantau.example.yaml is committed)
+/pantau.yaml
+*.db
+*.db-shm
+*.db-wal
+
+# Test output
+coverage.out

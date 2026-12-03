@@ -1,0 +1,82 @@
+# pantau configuration. Copy to pantau.yaml and edit.
+# ${VARS} are read from the environment, so secrets never need to live in this file.
+
+server:
+  addr: ":8080"
+  title: "Acme Status"
+  # Uncomment to require a login for the whole page and API (/healthz stays public).
+  # auth:
+  #   username: admin
+  #   password: ${PANTAU_PASSWORD}
+
+storage:
+  path: pantau.db
+  retention: 2160h # 90 days of raw check history
+
+# Prometheus metrics at /metrics (off by default).
+metrics:
+  enabled: false
+  # token: ${PANTAU_METRICS_TOKEN} # optional: require "Authorization: Bearer <token>"
+
+notifiers:
+  - name: telegram
+    type: telegram
+    bot_token: ${TELEGRAM_BOT_TOKEN} # from @BotFather
+    chat_id: ${TELEGRAM_CHAT_ID}
+
+  - name: discord
+    type: discord
+    url: ${DISCORD_WEBHOOK_URL}
+
+  # Generic JSON webhook: wire it to Slack workflows, a WhatsApp gateway, n8n, Zapier...
+  # - name: ops-webhook
+  #   type: webhook
+  #   url: https://example.com/hooks/pantau
+
+monitors:
+  - name: Website
+    type: http
+    target: https://example.com
+    interval: 60s
+    timeout: 10s
+    failure_threshold: 2 # alert after 2 bad checks in a row
+    degraded_latency: 2s # optional: slower successful checks are "degraded" (yellow)
+    notify: [telegram, discord]
+
+  - name: API health
+    type: keyword # HTTP check that also requires a word in the response body
+    target: https://api.example.com/health
+    keyword: '"status":"ok"'
+    headers:
+      Authorization: Bearer ${API_TOKEN}
+    notify: [telegram]
+
+  - name: Website certificate
+    type: ssl # host, host:port or https:// URL
+    target: example.com
+    warn_before: 336h # degraded 14 days before the chain expires (default)
+    # interval defaults to 1h for ssl monitors
+    notify: [telegram]
+
+  - name: Database
+    type: tcp
+    target: db.internal:5432
+    interval: 30s
+    notify: [telegram]
+
+# Planned downtime: checks keep running but open no incidents, send no alerts
+# and do not count toward uptime. Window names are shown on the status page.
+maintenance:
+  - name: Release v2.0
+    monitors: [website, api-health] # monitor ids (slug of the name); omit for all
+    timezone: Asia/Jakarta # default: server local time (UTC in Docker)
+    start: "2026-12-10 22:00"
+    end: "2026-12-10 23:30"
+
+  - name: Nightly backup
+    monitors: [database]
+    timezone: Asia/Jakarta
+    repeat:
+      days: [sun] # omit for every day
+      at: "02:00"
+      duration: 30m

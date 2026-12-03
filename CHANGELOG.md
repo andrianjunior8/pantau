@@ -1,0 +1,43 @@
+# Changelog
+
+All notable changes to pantau are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/).
+
+## [0.1.0] - 2026-12-03
+
+First public release.
+
+### Checks
+
+- HTTP, keyword (HTTP plus a required word in the body), TCP and SSL certificate checks.
+- Custom methods, headers and expected status codes for HTTP checks.
+- SSL checks verify the chain like a browser and warn before the earliest certificate in it expires.
+- `degraded_latency`: slow but successful checks are reported as degraded.
+
+### States, incidents and alerts
+
+- Three states: up, degraded (still counts as available) and down.
+- `failure_threshold` debounces every change, so one flaky check alerts nobody. Recoveries are reported at once.
+- One incident per episode, recorded at its worst severity. Open incidents survive restarts without duplicate alerts.
+- Telegram, Discord and generic JSON webhook notifiers, delivered in order per channel and retried with backoff.
+
+### Maintenance windows
+
+- One-off and recurring windows, with IANA time zones. Windows may cross midnight.
+- During a window, checks run and are stored, but they open no incidents, send no alerts and don't count toward uptime.
+
+### Status page and API
+
+- Public status page with live updates (Server-Sent Events), 24h/7d/30d uptime, 90-day history and light and dark themes.
+- The page never exposes target URLs or raw errors that could reveal internal hosts.
+- JSON API, SVG uptime badges and optional basic auth.
+- Prometheus metrics at `/metrics`, with an optional bearer token.
+
+### Operations
+
+- Single static binary with embedded SQLite (pure Go, no CGO) and versioned schema migrations.
+- `pantau check` runs every monitor once, for CI smoke tests.
+- Builds for Linux, macOS and Windows on amd64 and arm64, plus multi-arch Docker images.
+
+[0.1.0]: https://github.com/andrianjunior8/pantau/releases/tag/v0.1.0

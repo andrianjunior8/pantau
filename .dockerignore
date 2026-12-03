@@ -1,0 +1,6 @@
+.git
+dist
+*.db*
+pantau.yaml
+pantau
+pantau.exe

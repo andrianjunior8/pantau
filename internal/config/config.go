@@ -1,0 +1,313 @@
+// Package config loads and validates pantau's YAML configuration.
+package config
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"regexp"
+	"strings"
+	"time"
+
+	"gopkg.in/yaml.v3"
+)
+
+// Monitor types supported by the checker package.
+const (
+	TypeHTTP    = "http"
+	TypeKeyword = "keyword"
+	TypeTCP     = "tcp"
+	TypeSSL     = "ssl"
+)
+
+// Notifier types supported by the notify package.
+const (
+	NotifierTelegram = "telegram"
+	NotifierDiscord  = "discord"
+	NotifierWebhook  = "webhook"
+)
+
+// Config is the root of pantau.yaml.
+type Config struct {
+	Server      ServerConfig        `yaml:"server"`
+	Storage     StorageConfig       `yaml:"storage"`
+	Metrics     MetricsConfig       `yaml:"metrics"`
+	Notifiers   []NotifierConfig    `yaml:"notifiers"`
+	Monitors    []MonitorConfig     `yaml:"monitors"`
+	Maintenance []MaintenanceConfig `yaml:"maintenance"`
+}
+
+// MaintenanceConfig is a planned window during which checks of the listed
+// monitors still run but do not count toward uptime, open incidents or
+// send alerts. Set either start/end (one-off) or repeat (recurring).
+// Parsing and validation live in the maintenance package.
+type MaintenanceConfig struct {
+	Name string `yaml:"name"`
+	// Monitors lists monitor IDs; empty means every monitor.
+	Monitors []string `yaml:"monitors"`
+	// Timezone is an IANA name such as Asia/Jakarta. Default: the server's
+	// local time zone (UTC in the Docker image unless TZ is set).
+	Timezone string `yaml:"timezone"`
+	// Start and End: RFC 3339 ("2026-12-10T22:00:00+07:00") or
+	// "2026-12-10 22:00" in Timezone.
+	Start  string        `yaml:"start"`
+	End    string        `yaml:"end"`
+	Repeat *RepeatConfig `yaml:"repeat"`
+}
+
+// RepeatConfig describes a recurring maintenance window.
+type RepeatConfig struct {
+	// Days such as [mon, fri] or [monday]; empty means every day.
+	Days     []string      `yaml:"days"`
+	At       string        `yaml:"at"` // "HH:MM" in the window's time zone
+	Duration time.Duration `yaml:"duration"`
+}
+
+// MetricsConfig controls the Prometheus /metrics endpoint.
+type MetricsConfig struct {
+	Enabled bool `yaml:"enabled"`
+	// Token, when set, requires "Authorization: Bearer <token>" on /metrics
+	// (and exempts /metrics from server basic auth). Without it, /metrics
+	// follows server.auth like every other page.
+	Token string `yaml:"token"`
+}
+
+// ServerConfig controls the HTTP server and status page.
+type ServerConfig struct {
+	Addr  string     `yaml:"addr"`
+	Title string     `yaml:"title"`
+	Auth  AuthConfig `yaml:"auth"`
+}
+
+// AuthConfig enables HTTP basic auth on the whole UI and API when both fields are set.
+type AuthConfig struct {
+	Username string `yaml:"username"`
+	Password string `yaml:"password"`
+}
+
+// Enabled reports whether basic auth is configured.
+func (a AuthConfig) Enabled() bool { return a.Username != "" && a.Password != "" }
+
+// StorageConfig controls the SQLite database.
+type StorageConfig struct {
+	Path      string        `yaml:"path"`
+	Retention time.Duration `yaml:"retention"`
+}
+
+// NotifierConfig describes one notification channel.
+type NotifierConfig struct {
+	Name string `yaml:"name"`
+	Type string `yaml:"type"`
+
+	// Telegram.
+	BotToken string `yaml:"bot_token"`
+	ChatID   string `yaml:"chat_id"`
+
+	// Discord webhook URL or generic webhook URL.
+	URL string `yaml:"url"`
+}
+
+// MonitorConfig describes one monitored target.
+type MonitorConfig struct {
+	ID               string            `yaml:"id"`
+	Name             string            `yaml:"name"`
+	Type             string            `yaml:"type"`
+	Target           string            `yaml:"target"`
+	Interval         time.Duration     `yaml:"interval"`
+	Timeout          time.Duration     `yaml:"timeout"`
+	Method           string            `yaml:"method"`
+	Headers          map[string]string `yaml:"headers"`
+	ExpectedStatus   []int             `yaml:"expected_status"`
+	Keyword          string            `yaml:"keyword"`
+	FailureThreshold int               `yaml:"failure_threshold"`
+	Notify           []string          `yaml:"notify"`
+	// WarnBefore (ssl only): report the monitor degraded when the certificate
+	// chain expires within this duration.
+	WarnBefore time.Duration `yaml:"warn_before"`
+	// DegradedLatency: report a successful check slower than this as degraded.
+	DegradedLatency time.Duration `yaml:"degraded_latency"`
+}
+
+// Defaults applied when a field is left empty.
+const (
+	DefaultAddr             = ":8080"
+	DefaultTitle            = "Status"
+	DefaultDBPath           = "pantau.db"
+	DefaultRetention        = 90 * 24 * time.Hour
+	DefaultInterval         = 60 * time.Second
+	DefaultTimeout          = 10 * time.Second
+	DefaultFailureThreshold = 2
+	MinInterval             = 5 * time.Second
+	// Certificates change rarely, so ssl monitors default to an hourly check.
+	DefaultSSLInterval   = time.Hour
+	DefaultSSLWarnBefore = 14 * 24 * time.Hour
+)
+
+var nonSlug = regexp.MustCompile(`[^a-z0-9]+`)
+
+// Slugify turns a display name into a stable URL-safe ID.
+func Slugify(s string) string {
+	return strings.Trim(nonSlug.ReplaceAllString(strings.ToLower(s), "-"), "-")
+}
+
+// Load reads a YAML file, expands ${ENV_VARS}, applies defaults and validates it.
+func Load(path string) (*Config, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("read config: %w", err)
+	}
+	return Parse(raw)
+}
+
+// Parse is Load without the file read; useful for tests.
+func Parse(raw []byte) (*Config, error) {
+	expanded := os.ExpandEnv(string(raw))
+	var cfg Config
+	dec := yaml.NewDecoder(strings.NewReader(expanded))
+	dec.KnownFields(true)
+	if err := dec.Decode(&cfg); err != nil {
+		return nil, fmt.Errorf("parse config: %w", err)
+	}
+	cfg.applyDefaults()
+	if err := cfg.Validate(); err != nil {
+		return nil, err
+	}
+	return &cfg, nil
+}
+
+func (c *Config) applyDefaults() {
+	if c.Server.Addr == "" {
+		c.Server.Addr = DefaultAddr
+	}
+	if c.Server.Title == "" {
+		c.Server.Title = DefaultTitle
+	}
+	if c.Storage.Path == "" {
+		c.Storage.Path = DefaultDBPath
+	}
+	if c.Storage.Retention == 0 {
+		c.Storage.Retention = DefaultRetention
+	}
+	for i := range c.Monitors {
+		m := &c.Monitors[i]
+		if m.ID == "" {
+			m.ID = Slugify(m.Name)
+		}
+		if m.Interval == 0 {
+			m.Interval = DefaultInterval
+			if m.Type == TypeSSL {
+				m.Interval = DefaultSSLInterval
+			}
+		}
+		if m.Type == TypeSSL && m.WarnBefore == 0 {
+			m.WarnBefore = DefaultSSLWarnBefore
+		}
+		if m.Timeout == 0 {
+			m.Timeout = DefaultTimeout
+		}
+		if m.FailureThreshold == 0 {
+			m.FailureThreshold = DefaultFailureThreshold
+		}
+		if m.Method == "" && (m.Type == TypeHTTP || m.Type == TypeKeyword) {
+			m.Method = "GET"
+		}
+	}
+}
+
+// Validate returns every problem found, joined, so users can fix them in one pass.
+func (c *Config) Validate() error {
+	var errs []error
+	notifiers := make(map[string]bool, len(c.Notifiers))
+	for i, n := range c.Notifiers {
+		where := fmt.Sprintf("notifiers[%d] (%s)", i, n.Name)
+		if n.Name == "" {
+			errs = append(errs, fmt.Errorf("%s: name is required", where))
+		}
+		if notifiers[n.Name] {
+			errs = append(errs, fmt.Errorf("%s: duplicate name", where))
+		}
+		notifiers[n.Name] = true
+		switch n.Type {
+		case NotifierTelegram:
+			if n.BotToken == "" || n.ChatID == "" {
+				errs = append(errs, fmt.Errorf("%s: telegram needs bot_token and chat_id", where))
+			}
+		case NotifierDiscord, NotifierWebhook:
+			if !strings.HasPrefix(n.URL, "http://") && !strings.HasPrefix(n.URL, "https://") {
+				errs = append(errs, fmt.Errorf("%s: url must start with http:// or https://", where))
+			}
+		default:
+			errs = append(errs, fmt.Errorf("%s: unknown type %q", where, n.Type))
+		}
+	}
+
+	if c.Metrics.Token != "" && !c.Metrics.Enabled {
+		errs = append(errs, errors.New("metrics.token is set but metrics.enabled is false"))
+	}
+	if len(c.Monitors) == 0 {
+		errs = append(errs, errors.New("at least one monitor is required"))
+	}
+	ids := make(map[string]bool, len(c.Monitors))
+	for i, m := range c.Monitors {
+		where := fmt.Sprintf("monitors[%d] (%s)", i, m.Name)
+		if m.Name == "" {
+			errs = append(errs, fmt.Errorf("%s: name is required", where))
+		}
+		if m.ID == "" {
+			errs = append(errs, fmt.Errorf("%s: id is empty; set id or use a name with letters or digits", where))
+		} else if ids[m.ID] {
+			errs = append(errs, fmt.Errorf("%s: duplicate id %q", where, m.ID))
+		}
+		ids[m.ID] = true
+		if m.Target == "" {
+			errs = append(errs, fmt.Errorf("%s: target is required", where))
+		}
+		switch m.Type {
+		case TypeHTTP:
+		case TypeKeyword:
+			if m.Keyword == "" {
+				errs = append(errs, fmt.Errorf("%s: keyword monitor needs keyword", where))
+			}
+		case TypeTCP:
+			if !strings.Contains(m.Target, ":") {
+				errs = append(errs, fmt.Errorf("%s: tcp target must be host:port", where))
+			}
+		case TypeSSL:
+			if strings.Contains(m.Target, "://") && !strings.HasPrefix(m.Target, "https://") {
+				errs = append(errs, fmt.Errorf("%s: ssl target must be host, host:port or an https:// URL", where))
+			}
+			if m.WarnBefore < 0 {
+				errs = append(errs, fmt.Errorf("%s: warn_before must not be negative", where))
+			}
+		default:
+			errs = append(errs, fmt.Errorf("%s: unknown type %q (want http, keyword, tcp or ssl)", where, m.Type))
+		}
+		if m.DegradedLatency < 0 {
+			errs = append(errs, fmt.Errorf("%s: degraded_latency must not be negative", where))
+		} else if m.DegradedLatency > 0 && m.DegradedLatency >= m.Timeout {
+			errs = append(errs, fmt.Errorf("%s: degraded_latency must be shorter than timeout", where))
+		}
+		if m.WarnBefore != 0 && m.Type != TypeSSL {
+			errs = append(errs, fmt.Errorf("%s: warn_before only applies to ssl monitors", where))
+		}
+		if (m.Type == TypeHTTP || m.Type == TypeKeyword) &&
+			!strings.HasPrefix(m.Target, "http://") && !strings.HasPrefix(m.Target, "https://") {
+			errs = append(errs, fmt.Errorf("%s: target must start with http:// or https://", where))
+		}
+		if m.Interval < MinInterval {
+			errs = append(errs, fmt.Errorf("%s: interval must be at least %s", where, MinInterval))
+		}
+		if m.Timeout >= m.Interval {
+			errs = append(errs, fmt.Errorf("%s: timeout must be shorter than interval", where))
+		}
+		if m.FailureThreshold < 1 {
+			errs = append(errs, fmt.Errorf("%s: failure_threshold must be at least 1", where))
+		}
+		for _, n := range m.Notify {
+			if !notifiers[n] {
+				errs = append(errs, fmt.Errorf("%s: notify references unknown notifier %q", where, n))
+			}
+		}
+	}
+	return errors.Join(errs...)
+}

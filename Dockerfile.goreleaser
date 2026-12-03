@@ -1,0 +1,15 @@
+# Used by GoReleaser, which builds the binary and places it in the context.
+# distroless has no shell, so a busybox stage prepares a data dir owned by
+# the nonroot user. Named volumes inherit this ownership.
+FROM busybox:1.36 AS dirs
+RUN mkdir /data && chown 65532:65532 /data
+
+FROM gcr.io/distroless/static-debian12:nonroot
+COPY pantau /usr/local/bin/pantau
+COPY --from=dirs --chown=65532:65532 /data /data
+VOLUME /data
+WORKDIR /data
+ENV PANTAU_CONFIG=/etc/pantau/pantau.yaml
+EXPOSE 8080
+ENTRYPOINT ["pantau"]
+CMD ["serve", "-log-format", "json"]

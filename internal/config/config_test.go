@@ -1,0 +1,160 @@
+package config
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestParseAppliesDefaults(t *testing.T) {
+	cfg, err := Parse([]byte(`
+monitors:
+  - name: My API (prod)
+    type: http
+    target: https://example.com
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := cfg.Monitors[0]
+	if m.ID != "my-api-prod" {
+		t.Errorf("ID = %q, want my-api-prod", m.ID)
+	}
+	if m.Interval != DefaultInterval || m.Timeout != DefaultTimeout || m.Method != "GET" {
+		t.Errorf("defaults not applied: %+v", m)
+	}
+	if cfg.Server.Addr != DefaultAddr || cfg.Storage.Path != DefaultDBPath {
+		t.Errorf("server/storage defaults not applied: %+v %+v", cfg.Server, cfg.Storage)
+	}
+}
+
+func TestParseExpandsEnv(t *testing.T) {
+	t.Setenv("TG_TOKEN", "secret-token")
+	cfg, err := Parse([]byte(`
+notifiers:
+  - name: tg
+    type: telegram
+    bot_token: ${TG_TOKEN}
+    chat_id: "123"
+monitors:
+  - name: site
+    type: tcp
+    target: example.com:443
+    interval: 30s
+    notify: [tg]
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.Notifiers[0].BotToken; got != "secret-token" {
+		t.Errorf("BotToken = %q", got)
+	}
+	if cfg.Monitors[0].Interval != 30*time.Second {
+		t.Errorf("Interval = %s", cfg.Monitors[0].Interval)
+	}
+}
+
+func TestValidateReportsAllErrors(t *testing.T) {
+	_, err := Parse([]byte(`
+notifiers:
+  - name: hook
+    type: webhook
+    url: ftp://nope
+monitors:
+  - name: a
+    type: http
+    target: example.com
+    interval: 1s
+  - name: a
+    type: keyword
+    target: https://example.com
+    notify: [missing]
+  - name: c
+    type: tcp
+    target: no-port
+  - name: d
+    type: smtp
+    target: x
+`))
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	for _, want := range []string{
+		"url must start with http",
+		"target must start with http",
+		"interval must be at least",
+		"duplicate id",
+		"keyword monitor needs keyword",
+		`unknown notifier "missing"`,
+		"tcp target must be host:port",
+		`unknown type "smtp"`,
+	} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error missing %q:\n%v", want, err)
+		}
+	}
+}
+
+func TestSSLDefaultsAndValidation(t *testing.T) {
+	cfg, err := Parse([]byte(`
+metrics:
+  enabled: true
+monitors:
+  - name: cert
+    type: ssl
+    target: example.com
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := cfg.Monitors[0]
+	if m.Interval != DefaultSSLInterval || m.WarnBefore != DefaultSSLWarnBefore || !cfg.Metrics.Enabled {
+		t.Errorf("ssl defaults not applied: %+v metrics %+v", m, cfg.Metrics)
+	}
+
+	_, err = Parse([]byte(`
+metrics:
+  token: abc
+monitors:
+  - name: a
+    type: ssl
+    target: http://example.com
+  - name: b
+    type: http
+    target: https://example.com
+    warn_before: 24h
+`))
+	for _, want := range []string{"metrics.enabled is false", "ssl target must be", "warn_before only applies"} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("error missing %q: %v", want, err)
+		}
+	}
+}
+
+// The example shipped in the repo must always be a valid config.
+func TestExampleConfigIsValid(t *testing.T) {
+	for _, k := range []string{"TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "API_TOKEN"} {
+		t.Setenv(k, "x")
+	}
+	t.Setenv("DISCORD_WEBHOOK_URL", "https://discord.example/hook")
+	cfg, err := Load("../../pantau.example.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Monitors) == 0 {
+		t.Fatal("example has no monitors")
+	}
+}
+
+func TestParseRejectsUnknownFields(t *testing.T) {
+	_, err := Parse([]byte(`
+monitors:
+  - name: a
+    type: http
+    target: https://example.com
+    intervall: 30s
+`))
+	if err == nil || !strings.Contains(err.Error(), "intervall") {
+		t.Fatalf("want error about typo field, got %v", err)
+	}
+}

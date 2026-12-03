@@ -1,0 +1,139 @@
+// Package notify delivers state-change alerts to chat apps and webhooks.
+package notify
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	neturl "net/url"
+	"time"
+
+	"github.com/andrianjunior8/pantau/internal/config"
+)
+
+// Event describes a confirmed state change of a monitor.
+type Event struct {
+	MonitorID   string    `json:"monitor_id"`
+	MonitorName string    `json:"monitor_name"`
+	Target      string    `json:"target"`
+	From        string    `json:"from"`
+	To          string    `json:"to"`
+	Message     string    `json:"message"`
+	At          time.Time `json:"at"`
+}
+
+// Text renders the event as a short human-readable message.
+func (e Event) Text() string {
+	var icon, verb string
+	switch {
+	case e.To == "up" && e.From == "degraded":
+		icon, verb = "🟢", "is healthy again"
+	case e.To == "up":
+		icon, verb = "🟢", "is back UP"
+	case e.To == "degraded" && e.From == "down":
+		icon, verb = "🟡", "is responding again but DEGRADED"
+	case e.To == "degraded":
+		icon, verb = "🟡", "is DEGRADED"
+	default:
+		icon, verb = "🔴", "is DOWN"
+	}
+	return fmt.Sprintf("%s %s %s\n%s\n%s", icon, e.MonitorName, verb, e.Target, e.Message)
+}
+
+// Notifier sends events somewhere.
+type Notifier interface {
+	Name() string
+	Send(ctx context.Context, e Event) error
+}
+
+var defaultClient = &http.Client{Timeout: 15 * time.Second}
+
+// New builds a notifier from config.
+func New(c config.NotifierConfig) (Notifier, error) {
+	switch c.Type {
+	case config.NotifierTelegram:
+		return &Telegram{name: c.Name, Token: c.BotToken, ChatID: c.ChatID, APIBase: "https://api.telegram.org"}, nil
+	case config.NotifierDiscord:
+		return &Discord{name: c.Name, URL: c.URL}, nil
+	case config.NotifierWebhook:
+		return &Webhook{name: c.Name, URL: c.URL}, nil
+	default:
+		return nil, fmt.Errorf("unknown notifier type %q", c.Type)
+	}
+}
+
+// Telegram sends messages through a bot.
+type Telegram struct {
+	name    string
+	Token   string
+	ChatID  string
+	APIBase string
+}
+
+func (t *Telegram) Name() string { return t.name }
+
+func (t *Telegram) Send(ctx context.Context, e Event) error {
+	url := fmt.Sprintf("%s/bot%s/sendMessage", t.APIBase, t.Token)
+	return postJSON(ctx, url, map[string]any{
+		"chat_id":                  t.ChatID,
+		"text":                     e.Text(),
+		"disable_web_page_preview": true,
+	})
+}
+
+// Discord posts to a channel webhook.
+type Discord struct {
+	name string
+	URL  string
+}
+
+func (d *Discord) Name() string { return d.name }
+
+func (d *Discord) Send(ctx context.Context, e Event) error {
+	return postJSON(ctx, d.URL, map[string]any{"content": e.Text()})
+}
+
+// Webhook posts the raw event as JSON, for wiring into anything else
+// (Slack workflows, WhatsApp gateways, n8n, Zapier...).
+type Webhook struct {
+	name string
+	URL  string
+}
+
+func (w *Webhook) Name() string { return w.name }
+
+func (w *Webhook) Send(ctx context.Context, e Event) error {
+	return postJSON(ctx, w.URL, e)
+}
+
+func postJSON(ctx context.Context, url string, payload any) error {
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := defaultClient.Do(req)
+	if err != nil {
+		// *url.Error embeds the full URL, which for Telegram contains the bot
+		// token. Drop it so secrets never reach the logs.
+		var ue *neturl.Error
+		if errors.As(err, &ue) {
+			return fmt.Errorf("%s request failed: %w", ue.Op, ue.Err)
+		}
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		snippet, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return fmt.Errorf("status %d: %s", resp.StatusCode, bytes.TrimSpace(snippet))
+	}
+	return nil
+}
