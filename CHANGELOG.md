@@ -6,6 +6,8 @@ All notable changes to pantau are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-04
+
 ### Added
 
 - `pantau import kuma <kuma.db>` converts an Uptime Kuma 1.x or 2.x SQLite database into `pantau.yaml`: HTTP, keyword, TCP, ping and DNS monitors, and their Telegram, Discord, Slack, webhook and SMTP notifications. Secrets go to a separate `pantau.env`. Anything pantau cannot check the same way is skipped and reported.
@@ -68,7 +70,8 @@ First public release.
 - `pantau check` runs every monitor once, for CI smoke tests.
 - Builds for Linux, macOS and Windows on amd64 and arm64, plus multi-arch Docker images.
 
-[Unreleased]: https://github.com/andrianjunior8/pantau/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/andrianjunior8/pantau/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/andrianjunior8/pantau/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/andrianjunior8/pantau/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/andrianjunior8/pantau/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/andrianjunior8/pantau/compare/v0.1.0...v0.2.0
